@@ -420,23 +420,11 @@
             { icon: '💤', label: '휴식' },
         ];
 
-        const INITIAL_EVENTS = [
-            { id: 'ev-1', title: '연말 정산 서류 제출 마감', date: '2026-12-30', time: '17:00', category: 'work', sticker: '🔥', showDday: true },
-            { id: 'ev-2', title: '친구들과 송년회 저녁', date: '2026-12-30', time: '19:00', category: 'personal', sticker: '🎉', showDday: false },
-            { id: 'ev-3', title: '부산 거래처 출장', date: '2027-01-08', time: '09:00', category: 'work', sticker: '🚆', showDday: true },
-            { id: 'ev-4', title: '부모님 결혼기념일', date: '2027-01-15', time: '', category: 'anniversary', sticker: '🎂', showDday: true },
-        ];
+        const INITIAL_EVENTS = [];
 
-        const INITIAL_TODOS = {
-            '2026-12-29': [
-                { id: 'td-1', text: '구글 캘린더 API 연동 테스트', done: false },
-                { id: 'td-2', text: '장보기 (우유, 딸기)', done: true },
-            ]
-        };
+        const INITIAL_TODOS = {};
 
-        const INITIAL_STICKERS = {
-            '2026-12-29': '🍓'
-        };
+        const INITIAL_STICKERS = {};
 
         let eventsData = loadFromStorage('myday_events', INITIAL_EVENTS);
         let todosData = loadFromStorage('myday_todos', INITIAL_TODOS);
