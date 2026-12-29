@@ -1,0 +1,1038 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MyDay — 나만의 캘린더 & 투두</title>
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Pretendard Font (깔끔하고 가독성 좋은 한글 폰트) -->
+    <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+    <!-- Google Identity Services (OAuth 2.0 로그인) -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Pretendard', '-apple-system', 'BlinkMacSystemFont', 'system-ui', 'Roboto', 'sans-serif'],
+                    },
+                    colors: {
+                        canvas: '#FCE7F3',
+                        personal: { main: '#3B82F6', bg: '#EFF6FF', border: '#93C5FD', text: '#1D4ED8', dot: 'bg-blue-500' },
+                        work: { main: '#10B981', bg: '#ECFDF5', border: '#6EE7B7', text: '#047857', dot: 'bg-emerald-500' },
+                        anniversary: { main: '#E11D48', bg: '#FFF1F2', border: '#FDA4AF', text: '#BE123C', dot: 'bg-rose-500' },
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 깔끔한 단일 파스텔 핑크톤 배경 */
+        body {
+            background-color: #FCE7F3;
+        }
+
+        /* 커스텀 스크롤바 (부드럽고 얇은 스타일) */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #CBD5E1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94A3B8;
+        }
+
+        /* 귀여운 스티커 호버 효과 */
+        .sticker-btn {
+            transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.15s ease;
+        }
+        .sticker-btn:hover {
+            transform: scale(1.22) rotate(-4deg);
+        }
+        .sticker-btn.active {
+            transform: scale(1.15);
+            background-color: #E2E8F0;
+            box-shadow: 0 0 0 2px #64748B;
+        }
+
+        /* 달력 날짜 셀 전환 효과 */
+        .calendar-cell {
+            transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+        }
+        .calendar-cell:hover {
+            background-color: #E2E8F0;
+        }
+
+        /* 투두 완료 애니메이션 */
+        .todo-text {
+            transition: color 0.2s ease, text-decoration-color 0.2s ease;
+        }
+        .todo-done {
+            text-decoration: line-through;
+            color: #94A3B8;
+        }
+
+        /* D-Day 배너 스크롤 숨김 */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="bg-canvas text-slate-800 font-sans antialiased min-h-screen flex flex-col">
+
+    <!-- 상단 헤더 영역 -->
+    <header class="bg-white border-b-2 border-slate-300 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+            <!-- 앱 로고 (소프트 차콜 배경 + 흰색 토끼) -->
+            <div class="flex items-center gap-2.5 shrink-0">
+                <div class="w-9 h-9 rounded-2xl bg-slate-600 text-white flex items-center justify-center text-lg shadow-sm select-none">
+                    🐰
+                </div>
+                <div>
+                    <h1 class="text-lg font-extrabold tracking-tight text-slate-700 leading-tight">MyDay</h1>
+                    <p class="text-[11px] text-slate-500 font-medium hidden sm:block">나만의 캘린더 & 투두</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <!-- 아이폰 미리보기 토글 버튼 -->
+                <button id="mobile-preview-btn" onclick="toggleMobilePreview()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-600 hover:bg-slate-700 text-white text-xs font-bold shadow-sm transition">
+                    <span>📱</span>
+                    <span id="mobile-preview-label">아이폰 보기</span>
+                </button>
+                <!-- Google Calendar 로그인 / 연동 상태 버튼 -->
+                <button id="google-auth-btn" onclick="handleGoogleAuth()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold text-slate-700 shadow-sm transition">
+                    <span id="google-status-dot" class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                    <span id="google-auth-label">구글 캘린더 연동</span>
+                </button>
+                <button onclick="resetDemoData()" class="text-xs font-semibold text-slate-600 hover:text-slate-900 px-2.5 py-1.5 rounded-lg border border-transparent hover:border-slate-300 hover:bg-slate-100 transition">
+                    초기화
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 메인 컨테이너 (아이폰 프리뷰 시 프레임 적용) -->
+    <div id="preview-wrapper" class="w-full flex-1 flex flex-col transition-all duration-300">
+        <!-- 아이폰 상단 다이나믹 아일랜드 (모바일 프리뷰 모드에서만 표시) -->
+        <div id="iphone-notch" class="hidden w-full pt-3 pb-1 flex-col items-center justify-center bg-canvas rounded-t-[2.4rem] shrink-0">
+            <div class="w-28 h-6 bg-slate-900 rounded-full flex items-center justify-end pr-2.5">
+                <div class="w-2.5 h-2.5 rounded-full bg-slate-700 border border-slate-600"></div>
+            </div>
+        </div>
+
+        <main id="app-main" class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex-1 flex flex-col gap-5">
+            <!-- 1. 상단 D-Day 배너 -->
+            <section>
+                <div class="flex items-center justify-between mb-2.5">
+                    <h2 class="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                        <span>📌</span> 중요 D-Day 배너
+                        <span class="text-[11px] font-medium text-slate-600 hidden sm:inline">· 직접 선택한 핵심 일정만 표시됩니다</span>
+                    </h2>
+                    <span id="dday-count-badge" class="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700 border border-rose-300">0건</span>
+                </div>
+                <div id="dday-banner" class="flex gap-3 overflow-x-auto no-scrollbar pb-1">
+                    <!-- JS로 동적 렌더링 -->
+                </div>
+            </section>
+
+            <!-- 2. 메인 레이아웃: 좌측 월간 달력 + 우측 상세 일정/투두 사이드 패널 -->
+            <div id="main-layout-grid" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+                <!-- 좌측: 월간 달력 영역 (Desktop 8칸) -->
+                <section id="calendar-section" class="lg:col-span-8 bg-white rounded-3xl border-2 border-slate-300 shadow-sm p-4 sm:p-6">
+                    <!-- 달력 컨트롤 바: 연/월 이동 & 카테고리 필터 -->
+                    <div id="calendar-toolbar" class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+                        <div class="flex items-center justify-between sm:justify-start gap-3">
+                            <h2 id="calendar-title" class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight whitespace-nowrap">2026년 12월</h2>
+                            <div class="flex items-center gap-1 bg-slate-200/80 border border-slate-300 p-1 rounded-xl shrink-0">
+                                <button onclick="changeMonth(-1)" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm text-slate-700 transition" aria-label="이전 달">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7"/></svg>
+                                </button>
+                                <button onclick="goToToday()" class="px-2.5 h-8 text-xs font-bold rounded-lg hover:bg-white hover:shadow-sm text-slate-800 transition whitespace-nowrap">
+                                    오늘
+                                </button>
+                                <button onclick="changeMonth(1)" class="w-8 h-8 flex items-center justify-center rounded-lg hover:bg-white hover:shadow-sm text-slate-700 transition" aria-label="다음 달">
+                                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7"/></svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 카테고리 필터 칩 -->https://share.gemini.google/m2iR7l95ze6Q
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                            <button onclick="setFilter('all')" id="filter-all" class="filter-chip px-3 py-1.5 rounded-full text-xs font-bold transition border">전체</button>
+                            <button onclick="setFilter('personal')" id="filter-personal" class="filter-chip px-3 py-1.5 rounded-full text-xs font-bold transition border flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-personal-main"></span> 개인
+                            </button>
+                            <button onclick="setFilter('work')" id="filter-work" class="filter-chip px-3 py-1.5 rounded-full text-xs font-bold transition border flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-work-main"></span> 업무
+                            </button>
+                            <button onclick="setFilter('anniversary')" id="filter-anniversary" class="filter-chip px-3 py-1.5 rounded-full text-xs font-bold transition border flex items-center gap-1.5">
+                                <span class="w-2 h-2 rounded-full bg-anniversary-main"></span> 기념일
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- 요일 헤더 -->
+                    <div class="grid grid-cols-7 mb-2 text-center border-b border-slate-300 pb-1">
+                        <div class="text-xs font-bold text-rose-600 py-1.5">일</div>
+                        <div class="text-xs font-bold text-slate-700 py-1.5">월</div>
+                        <div class="text-xs font-bold text-slate-700 py-1.5">화</div>
+                        <div class="text-xs font-bold text-slate-700 py-1.5">수</div>
+                        <div class="text-xs font-bold text-slate-700 py-1.5">목</div>
+                        <div class="text-xs font-bold text-slate-700 py-1.5">금</div>
+                        <div class="text-xs font-bold text-blue-600 py-1.5">토</div>
+                    </div>
+
+                    <!-- 날짜 그리드 -->
+                    <div id="calendar-grid" class="grid grid-cols-7 gap-1 sm:gap-1.5">
+                        <!-- JS로 동적 렌더링 -->
+                    </div>
+
+                    <!-- 달력 하단 범례 안내 -->
+                    <div class="mt-4 pt-3 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-slate-600">
+                        <div class="flex items-center gap-3">
+                            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> 할 일 있음</span>
+                            <span class="flex items-center gap-1"><span>✨</span> 날짜 스티커</span>
+                        </div>
+                        <span>날짜를 클릭해 우측 패널에서 일정·투두를 관리하세요</span>
+                    </div>
+                </section>
+
+                <!-- 우측: 선택한 날짜 상세 일정 & 투두리스트 사이드 패널 (Desktop 4칸) -->
+                <aside id="side-panel" class="lg:col-span-4 flex flex-col gap-5">
+                    <!-- 선택 날짜 헤더 + 귀여운 스티커 스탬프 선택기 -->
+                    <div class="bg-white rounded-3xl border-2 border-slate-300 shadow-sm p-5">
+                        <div class="flex items-start justify-between gap-2 mb-3">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span id="selected-date-label" class="text-lg font-bold text-slate-900">2026년 12월 29일 (화)</span>
+                                    <span id="selected-date-sticker-display" class="text-xl" title="이 날의 스티커"></span>
+                                </div>
+                                <p id="selected-date-sub" class="text-xs font-medium text-slate-600 mt-0.5">오늘</p>
+                            </div>
+                            <button onclick="openEventModal()" class="px-3 py-1.5 rounded-xl bg-slate-600 hover:bg-slate-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1 shrink-0">
+                                <span>+</span> 일정 추가
+                            </button>
+                        </div>
+
+                        <!-- 날짜 스티커 선택 바 -->
+                        <div class="bg-slate-100 rounded-2xl p-2.5 border border-slate-300">
+                            <div class="flex items-center justify-between mb-1.5 px-1">
+                                <span class="text-[11px] font-bold text-slate-700">오늘의 기분·포인트 스티커</span>
+                                <button onclick="setDaySticker('')" class="text-[10px] font-semibold text-slate-600 hover:text-slate-900 underline underline-offset-2">지우기</button>
+                            </div>
+                            <div id="sticker-picker" class="grid grid-cols-5 gap-1">
+                                <!-- JS로 렌더링 -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 일정 (Events) 목록 패널 -->
+                    <div class="bg-white rounded-3xl border-2 border-slate-300 shadow-sm p-5">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                                <span>📅</span> 등록된 일정
+                                <span id="event-count" class="text-xs font-bold px-1.5 py-0.5 rounded-md bg-slate-200 text-slate-700">0</span>
+                            </h3>
+                        </div>
+                        <div id="event-list" class="flex flex-col gap-2.5">
+                            <!-- JS로 동적 렌더링 -->
+                        </div>
+                    </div>
+
+                    <!-- 오늘의 할 일 (To-Do List) 패널 -->
+                    <div class="bg-white rounded-3xl border-2 border-slate-300 shadow-sm p-5">
+                        <div class="flex items-center justify-between mb-3">
+                            <h3 class="text-sm font-bold text-slate-900 flex items-center gap-1.5">
+                                <span>✅</span> 오늘의 할 일
+                            </h3>
+                            <span id="todo-progress" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">0/0 완료</span>
+                        </div>
+
+                        <!-- 진행률 바 -->
+                        <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden mb-3.5 border border-slate-300/60">
+                            <div id="todo-progress-bar" class="h-full bg-emerald-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+                        </div>
+
+                        <!-- 할 일 목록 -->
+                        <ul id="todo-list" class="flex flex-col gap-2 mb-3.5">
+                            <!-- JS로 동적 렌더링 -->
+                        </ul>
+
+                        <!-- 새 할 일 입력 폼 -->
+                        <form onsubmit="addTodo(event)" class="flex items-center gap-2">
+                            <input
+                                type="text"
+                                id="todo-input"
+                                placeholder="가볍게 할 일 추가 (예: 장보기)"
+                                class="flex-1 min-w-0 px-3.5 py-2 text-xs font-medium bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-800/20 focus:border-slate-600 transition"
+                                required
+                            >
+                            <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition shrink-0">
+                                추가
+                            </button>
+                        </form>
+                    </div>
+                </aside>
+            </div>
+        </main>
+    </div>
+
+    <!-- 일정 추가 모달 -->
+    <div id="event-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-[2px] p-4">
+        <div class="bg-white rounded-3xl shadow-2xl border-2 border-slate-300 w-full max-w-md p-6 transform transition-all">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-base font-bold text-slate-900">새 일정 추가</h3>
+                <button onclick="closeEventModal()" class="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-slate-400 hover:text-slate-700 transition">
+                    ✕
+                </button>
+            </div>
+
+            <form onsubmit="saveNewEvent(event)" class="flex flex-col gap-4">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1">일정 제목</label>
+                    <input type="text" id="ev-title" required placeholder="예: 프로젝트 최종 발표" class="w-full px-3.5 py-2.5 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10 focus:border-slate-400">
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-600 mb-1.5">카테고리</label>
+                    <div class="grid grid-cols-3 gap-2">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="ev-category" value="personal" class="peer sr-only" checked>
+                            <div class="text-center py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:bg-personal-bg peer-checked:border-personal-main peer-checked:text-personal-text transition">
+                                💙 개인
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="ev-category" value="work" class="peer sr-only">
+                            <div class="text-center py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:bg-work-bg peer-checked:border-work-main peer-checked:text-work-text transition">
+                                💚 업무
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="ev-category" value="anniversary" class="peer sr-only">
+                            <div class="text-center py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 peer-checked:bg-anniversary-bg peer-checked:border-anniversary-main peer-checked:text-anniversary-text transition">
+                                💗 기념일
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">날짜</label>
+                        <input type="date" id="ev-date" required class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1">시간 (비우면 종일)</label>
+                        <input type="time" id="ev-time" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/10">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">포인트 스티커 (선택)</label>
+                    <select id="ev-sticker" class="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-slate-900/15">
+                        <option value="">선택 안 함</option>
+                        <option value="🍓">🍓 딸기</option>
+                        <option value="🐱">🐱 고양이</option>
+                        <option value="💼">💼 출장(서류가방)</option>
+                        <option value="🚆">🚆 출장(이동)</option>
+                        <option value="🎀">🎀 리본</option>
+                        <option value="🎂">🎂 케이크</option>
+                        <option value="🔥">🔥 집중/마감</option>
+                        <option value="📌">📌 중요</option>
+                        <option value="🍀">🍀 행운</option>
+                        <option value="☕">☕ 커피/미팅</option>
+                        <option value="🏥">🏥 병원/건강</option>
+                        <option value="🎉">🎉 축하</option>
+                        <option value="✈️">✈️ 여행</option>
+                    </select>
+                </div>
+
+                <label class="flex items-center gap-2.5 cursor-pointer bg-slate-100 px-3.5 py-2.5 rounded-xl border border-slate-300 hover:bg-slate-200/70 transition">
+                    <input type="checkbox" id="ev-show-dday" class="w-4 h-4 rounded accent-slate-600 cursor-pointer">
+                    <span class="text-xs text-slate-800 font-bold">상단 D-Day 배너에 표시하기</span>
+                </label>
+
+                <div class="flex gap-2 mt-1">
+                    <button type="button" onclick="closeEventModal()" class="flex-1 py-2.5 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-100 transition">
+                        취소
+                    </button>
+                    <button type="submit" class="flex-1 py-2.5 rounded-xl bg-slate-600 hover:bg-slate-700 text-white text-xs font-bold shadow-sm transition">
+                        저장하기
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 토스트 알림 컨테이너 -->
+    <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-slate-700 text-white text-xs font-medium shadow-lg opacity-0 pointer-events-none transition-all duration-300">
+        알림 메시지
+    </div>
+
+    <script>
+        // =========================================================================
+        // 1. 기본 설정 및 데이터 레이어
+        // =========================================================================
+        const GOOGLE_CLIENT_ID = '886478865716-j1s65ufurkvmhg6vgl33fk413h6766bt.apps.googleusercontent.com';
+        const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/calendar.events';
+        let googleTokenClient = null;
+        let googleAccessToken = null;
+
+        const TODAY_STR = '2026-12-29';
+        const TODAY_DATE = parseDate(TODAY_STR);
+
+        let currentYear = TODAY_DATE.getFullYear();
+        let currentMonth = TODAY_DATE.getMonth();
+        let selectedDateStr = TODAY_STR;
+        let activeFilter = 'all';
+        let isMobilePreview = false;
+
+        const CATEGORY_META = {
+            personal: { label: '개인', bg: 'bg-blue-50', border: 'border-blue-300', text: 'text-blue-700', badge: 'bg-blue-100 text-blue-700', dot: 'bg-blue-500' },
+            work: { label: '업무', bg: 'bg-emerald-50', border: 'border-emerald-300', text: 'text-emerald-700', badge: 'bg-emerald-100 text-emerald-700', dot: 'bg-emerald-500' },
+            anniversary: { label: '기념일', bg: 'bg-rose-50', border: 'border-rose-300', text: 'text-rose-700', badge: 'bg-rose-100 text-rose-700', dot: 'bg-rose-500' },
+        };
+
+        const DAY_STICKERS = [
+            { icon: '🍓', label: '딸기' },
+            { icon: '🐱', label: '고양이' },
+            { icon: '🍀', label: '행운' },
+            { icon: '☕', label: '커피' },
+            { icon: '🎀', label: '리본' },
+            { icon: '💼', label: '출장' },
+            { icon: '🚆', label: '이동' },
+            { icon: '🎵', label: '기분좋음' },
+            { icon: '🔥', label: '집중' },
+            { icon: '💤', label: '휴식' },
+        ];
+
+        const INITIAL_EVENTS = [
+            { id: 'ev-1', title: '연말 정산 서류 제출 마감', date: '2026-12-30', time: '17:00', category: 'work', sticker: '🔥', showDday: true },
+            { id: 'ev-2', title: '친구들과 송년회 저녁', date: '2026-12-30', time: '19:00', category: 'personal', sticker: '🎉', showDday: false },
+            { id: 'ev-3', title: '부산 거래처 출장', date: '2027-01-08', time: '09:00', category: 'work', sticker: '🚆', showDday: true },
+            { id: 'ev-4', title: '부모님 결혼기념일', date: '2027-01-15', time: '', category: 'anniversary', sticker: '🎂', showDday: true },
+        ];
+
+        const INITIAL_TODOS = {
+            '2026-12-29': [
+                { id: 'td-1', text: '구글 캘린더 API 연동 테스트', done: false },
+                { id: 'td-2', text: '장보기 (우유, 딸기)', done: true },
+            ]
+        };
+
+        const INITIAL_STICKERS = {
+            '2026-12-29': '🍓'
+        };
+
+        let eventsData = loadFromStorage('myday_events', INITIAL_EVENTS);
+        let todosData = loadFromStorage('myday_todos', INITIAL_TODOS);
+        let stickersData = loadFromStorage('myday_stickers', INITIAL_STICKERS);
+
+        // =========================================================================
+        // 2. 유틸리티 함수
+        // =========================================================================
+        function parseDate(str) {
+            const [y, m, d] = str.split('-').map(Number);
+            return new Date(y, m - 1, d);
+        }
+
+        function formatDateStr(dateObj) {
+            const y = dateObj.getFullYear();
+            const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const d = String(dateObj.getDate()).padStart(2, '0');
+            return `${y}-${m}-${d}`;
+        }
+
+        function formatKoreanDate(str) {
+            const d = parseDate(str);
+            const days = ['일', '월', '화', '수', '목', '금', '토'];
+            return `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${days[d.getDay()]})`;
+        }
+
+        function getDiffDays(targetStr) {
+            const target = parseDate(targetStr);
+            const today = parseDate(TODAY_STR);
+            return Math.round((target - today) / (1000 * 60 * 60 * 24));
+        }
+
+        function loadFromStorage(key, fallback) {
+            try {
+                const raw = localStorage.getItem(key);
+                return raw ? JSON.parse(raw) : structuredClone(fallback);
+            } catch (e) {
+                return structuredClone(fallback);
+            }
+        }
+
+        function saveToStorage() {
+            try {
+                localStorage.setItem('myday_events', JSON.stringify(eventsData));
+                localStorage.setItem('myday_todos', JSON.stringify(todosData));
+                localStorage.setItem('myday_stickers', JSON.stringify(stickersData));
+            } catch (e) {
+                console.warn('로컬 스토리지 저장 실패:', e);
+            }
+        }
+
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            toast.textContent = msg;
+            toast.classList.remove('opacity-0', 'pointer-events-none');
+            toast.classList.add('opacity-100');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => {
+                toast.classList.remove('opacity-100');
+                toast.classList.add('opacity-0', 'pointer-events-none');
+            }, 2200);
+        }
+
+        // =========================================================================
+        // 3. 렌더링 함수
+        // =========================================================================
+        function renderAll() {
+            renderDDayBanner();
+            renderFilterChips();
+            renderCalendar();
+            renderSidePanel();
+        }
+
+        function renderDDayBanner() {
+            const container = document.getElementById('dday-banner');
+            const countBadge = document.getElementById('dday-count-badge');
+            const upcoming = eventsData
+                .map(ev => ({ ...ev, diffDays: getDiffDays(ev.date) }))
+                .filter(ev => ev.showDday === true && ev.diffDays >= 0)
+                .sort((a, b) => a.diffDays - b.diffDays);
+
+            countBadge.textContent = `${upcoming.length}건`;
+
+            if (upcoming.length === 0) {
+                container.innerHTML = `
+                    <div class="w-full bg-white rounded-2xl border-2 border-dashed border-slate-300 px-4 py-3 text-xs font-medium text-slate-600 flex items-center gap-2">
+                        <span>📌</span> D-Day 배너에 표시할 중요 일정이 없습니다. 일정 추가 시 체크해 보세요.
+                    </div>`;
+                return;
+            }
+
+            container.innerHTML = upcoming.map(ev => {
+                const meta = CATEGORY_META[ev.category] || CATEGORY_META.personal;
+                const dDayLabel = ev.diffDays === 0 ? 'D-Day' : `D-${ev.diffDays}`;
+                const dDayColor = ev.category === 'anniversary'
+                    ? 'bg-rose-600 text-white'
+                    : (ev.category === 'work' ? 'bg-emerald-600 text-white' : 'bg-blue-600 text-white');
+
+                return `
+                    <button onclick="selectDate('${ev.date}')" class="shrink-0 min-w-[220px] max-w-[270px] text-left bg-white hover:bg-slate-50 rounded-2xl border-2 ${meta.border} p-3.5 shadow-sm transition flex items-center justify-between gap-3 group">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-1.5 mb-1">
+                                <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md ${meta.badge}">${meta.label}</span>
+                                <span class="text-[11px] font-semibold text-slate-600">${ev.date.slice(5).replace('-', '.')}</span>
+                            </div>
+                            <p class="text-xs font-bold text-slate-900 truncate group-hover:text-slate-950">
+                                ${ev.sticker ? ev.sticker + ' ' : ''}${ev.title}
+                            </p>
+                        </div>
+                        <div class="shrink-0 px-2.5 py-1.5 rounded-xl font-extrabold text-xs tracking-tight shadow-sm ${dDayColor}">
+                            ${dDayLabel}
+                        </div>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function renderFilterChips() {
+            ['all', 'personal', 'work', 'anniversary'].forEach(cat => {
+                const btn = document.getElementById(`filter-${cat}`);
+                if (activeFilter === cat) {
+                    btn.className = 'filter-chip px-3 py-1.5 rounded-full text-xs font-bold transition border-2 flex items-center gap-1.5 bg-slate-600 text-white border-slate-600 shadow-sm';
+                } else {
+                    btn.className = 'filter-chip px-3 py-1.5 rounded-full text-xs font-bold transition border border-slate-300 flex items-center gap-1.5 bg-white text-slate-700 hover:bg-slate-100';
+                }
+            });
+        }
+
+        function renderCalendar() {
+            document.getElementById('calendar-title').textContent = `${currentYear}년 ${currentMonth + 1}월`;
+            const grid = document.getElementById('calendar-grid');
+            grid.innerHTML = '';
+
+            const firstDay = new Date(currentYear, currentMonth, 1);
+            const lastDay = new Date(currentYear, currentMonth + 1, 0);
+            const startDayOfWeek = firstDay.getDay();
+            const totalDays = lastDay.getDate();
+
+            const prevMonthLastDate = new Date(currentYear, currentMonth, 0).getDate();
+            for (let i = startDayOfWeek - 1; i >= 0; i--) {
+                const cell = document.createElement('div');
+                cell.className = isMobilePreview
+                    ? 'min-h-[52px] rounded-xl p-1 bg-slate-100/80 border border-slate-200 opacity-50 flex flex-col items-center'
+                    : 'min-h-[82px] sm:min-h-[104px] rounded-2xl p-1.5 bg-slate-100/80 border border-slate-200 opacity-50';
+                cell.innerHTML = `<span class="text-xs font-semibold text-slate-500 ${isMobilePreview ? '' : 'pl-1'}">${prevMonthLastDate - i}</span>`;
+                grid.appendChild(cell);
+            }
+
+            for (let day = 1; day <= totalDays; day++) {
+                const dateObj = new Date(currentYear, currentMonth, day);
+                const dateStr = formatDateStr(dateObj);
+                const dayOfWeek = dateObj.getDay();
+                const isToday = dateStr === TODAY_STR;
+                const isSelected = dateStr === selectedDateStr;
+
+                const dayEvents = eventsData.filter(ev => {
+                    if (ev.date !== dateStr) return false;
+                    if (activeFilter !== 'all' && ev.category !== activeFilter) return false;
+                    return true;
+                });
+
+                const dayTodos = todosData[dateStr] || [];
+                const hasUnfinishedTodo = dayTodos.some(t => !t.done);
+                const sticker = stickersData[dateStr] || '';
+
+                let numColor = 'text-slate-800';
+                if (dayOfWeek === 0) numColor = 'text-rose-600';
+                else if (dayOfWeek === 6) numColor = 'text-blue-600';
+
+                const cell = document.createElement('button');
+                cell.type = 'button';
+                cell.onclick = () => selectDate(dateStr);
+
+                if (isMobilePreview) {
+                    cell.className = `calendar-cell min-h-[52px] rounded-xl p-1 border flex flex-col items-center justify-between gap-0.5 ${
+                        isSelected
+                            ? 'bg-slate-100/90 border-slate-600 ring-2 ring-slate-400 shadow-sm z-10'
+                            : 'bg-white border-slate-300/90'
+                    }`;
+                    const numBadge = isToday
+                        ? `<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-slate-600 text-white text-[11px] font-bold">${day}</span>`
+                        : `<span class="text-[11px] font-bold ${numColor}">${day}</span>`;
+                    const eventDots = dayEvents.slice(0, 3).map(ev => {
+                        const meta = CATEGORY_META[ev.category] || CATEGORY_META.personal;
+                        return `<span class="w-1.5 h-1.5 rounded-full ${meta.dot}"></span>`;
+                    }).join('');
+                    const todoDot = dayTodos.length > 0
+                        ? `<span class="w-1.5 h-1.5 rounded-full ${hasUnfinishedTodo ? 'bg-emerald-400' : 'bg-slate-300'}"></span>`
+                        : '';
+                    cell.innerHTML = `
+                        <div class="w-full flex items-center justify-center relative">
+                            ${numBadge}
+                            ${sticker ? `<span class="text-[9px] absolute -top-0.5 -right-0.5 leading-none">${sticker}</span>` : ''}
+                        </div>
+                        <div class="flex items-center justify-center gap-0.5 flex-wrap min-h-[8px]">${eventDots}${todoDot}</div>
+                    `;
+                } else {
+                    cell.className = `calendar-cell text-left min-h-[82px] sm:min-h-[104px] rounded-2xl p-1.5 border flex flex-col justify-start gap-1 overflow-hidden ${
+                        isSelected
+                            ? 'bg-slate-100/90 border-slate-600 ring-2 ring-slate-400 shadow-md z-10'
+                            : 'bg-white border-slate-300/90'
+                    }`;
+                    const numBadge = isToday
+                        ? `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-600 text-white text-xs font-bold">${day}</span>`
+                        : `<span class="text-xs font-semibold ${numColor} pl-1">${day}</span>`;
+                    const topRow = `
+                        <div class="w-full flex items-center justify-between">
+                            ${numBadge}
+                            <div class="flex items-center gap-0.5 pr-0.5">
+                                ${dayTodos.length > 0 ? `<span class="w-1.5 h-1.5 rounded-full ${hasUnfinishedTodo ? 'bg-emerald-400' : 'bg-slate-300'}"></span>` : ''}
+                                ${sticker ? `<span class="text-xs leading-none">${sticker}</span>` : ''}
+                            </div>
+                        </div>
+                    `;
+                    const shownEvents = dayEvents.slice(0, 2);
+                    const extraCount = dayEvents.length - 2;
+                    const eventsHtml = shownEvents.map(ev => {
+                        const meta = CATEGORY_META[ev.category] || CATEGORY_META.personal;
+                        return `<div class="w-full truncate px-1.5 py-0.5 rounded-md text-[10px] font-bold ${meta.bg} ${meta.text} border ${meta.border}">${ev.sticker ? ev.sticker : ''}${ev.title}</div>`;
+                    }).join('') + (extraCount > 0 ? `<div class="text-[10px] font-bold text-slate-600 pl-1">+${extraCount}개 더</div>` : '');
+                    cell.innerHTML = topRow + `<div class="w-full flex flex-col gap-0.5 mt-0.5">${eventsHtml}</div>`;
+                }
+                grid.appendChild(cell);
+            }
+        }
+
+        function renderSidePanel() {
+            document.getElementById('selected-date-label').textContent = formatKoreanDate(selectedDateStr);
+            document.getElementById('selected-date-sticker-display').textContent = stickersData[selectedDateStr] || '';
+            const diff = getDiffDays(selectedDateStr);
+            document.getElementById('selected-date-sub').textContent = diff === 0 ? '오늘' : (diff > 0 ? `${diff}일 후` : `${Math.abs(diff)}일 전`);
+
+            const picker = document.getElementById('sticker-picker');
+            const currentSticker = stickersData[selectedDateStr] || '';
+            picker.innerHTML = DAY_STICKERS.map(st => `
+                <button type="button" onclick="setDaySticker('${st.icon}')" title="${st.label}" class="sticker-btn w-full h-9 rounded-xl flex items-center justify-center text-base border ${currentSticker === st.icon ? 'active border-slate-600' : 'border-transparent hover:bg-slate-200/80'}">
+                    ${st.icon}
+                </button>
+            `).join('');
+
+            const eventList = document.getElementById('event-list');
+            const dayEvents = eventsData
+                .filter(ev => ev.date === selectedDateStr)
+                .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+            document.getElementById('event-count').textContent = dayEvents.length;
+
+            if (dayEvents.length === 0) {
+                eventList.innerHTML = `
+                    <div class="text-center py-6 bg-slate-100 rounded-2xl border-2 border-dashed border-slate-300">
+                        <p class="text-xs font-medium text-slate-600">등록된 일정이 없어요.</p>
+                        <button onclick="openEventModal()" class="mt-2 text-xs font-bold text-slate-800 underline underline-offset-4 hover:text-slate-950">+ 새 일정 추가하기</button>
+                    </div>`;
+            } else {
+                eventList.innerHTML = dayEvents.map(ev => {
+                    const meta = CATEGORY_META[ev.category] || CATEGORY_META.personal;
+                    const pinBtnClass = ev.showDday ? 'bg-slate-600 text-white border-slate-600' : 'bg-white text-slate-500 border-slate-300 hover:text-slate-800 hover:border-slate-500';
+                    return `
+                        <div class="group flex items-start justify-between gap-2 p-3 rounded-2xl border-2 ${meta.border} ${meta.bg} transition">
+                            <div class="min-w-0">
+                                <div class="flex items-center gap-1.5 mb-1 flex-wrap">
+                                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-md ${meta.badge}">${meta.label}</span>
+                                    <span class="text-[11px] font-semibold text-slate-600">${ev.time ? ev.time : '종일'}</span>
+                                    ${ev.showDday ? `<span class="text-[10px] font-bold text-slate-700">· D-Day 고정됨</span>` : ''}
+                                </div>
+                                <p class="text-sm font-bold text-slate-900 break-words">${ev.sticker ? `<span class="mr-1">${ev.sticker}</span>` : ''}${ev.title}</p>
+                            </div>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button onclick="toggleEventDday('${ev.id}')" class="px-1.5 py-1 rounded-lg border text-xs font-bold transition ${pinBtnClass}">📌</button>
+                                <button onclick="deleteEvent('${ev.id}')" class="text-slate-500 hover:text-rose-600 p-1 rounded-lg transition">✕</button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            const todoList = document.getElementById('todo-list');
+            const dayTodos = todosData[selectedDateStr] || [];
+            const doneCount = dayTodos.filter(t => t.done).length;
+            const totalCount = dayTodos.length;
+            const percent = totalCount === 0 ? 0 : Math.round((doneCount / totalCount) * 100);
+
+            document.getElementById('todo-progress').textContent = `${doneCount}/${totalCount} 완료`;
+            document.getElementById('todo-progress-bar').style.width = `${percent}%`;
+
+            if (dayTodos.length === 0) {
+                todoList.innerHTML = `<li class="text-xs font-medium text-slate-500 text-center py-3">아직 등록된 할 일이 없습니다.</li>`;
+            } else {
+                todoList.innerHTML = dayTodos.map(todo => `
+                    <li class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 border border-slate-300 hover:border-slate-400 transition">
+                        <label class="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer">
+                            <input type="checkbox" ${todo.done ? 'checked' : ''} onchange="toggleTodo('${todo.id}')" class="w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0">
+                            <span class="todo-text text-xs font-semibold text-slate-800 truncate ${todo.done ? 'todo-done' : ''}">${todo.text}</span>
+                        </label>
+                        <button onclick="deleteTodo('${todo.id}')" class="text-slate-400 hover:text-rose-600 p-0.5 font-bold transition shrink-0">✕</button>
+                    </li>
+                `).join('');
+            }
+        }
+
+        // =========================================================================
+        // 4. 인터랙션 핸들러
+        // =========================================================================
+        function changeMonth(delta) {
+            currentMonth += delta;
+            if (currentMonth < 0) { currentMonth = 11; currentYear -= 1; }
+            else if (currentMonth > 11) { currentMonth = 0; currentYear += 1; }
+            renderCalendar();
+        }
+
+        function goToToday() {
+            currentYear = TODAY_DATE.getFullYear();
+            currentMonth = TODAY_DATE.getMonth();
+            selectedDateStr = TODAY_STR;
+            renderAll();
+        }
+
+        function selectDate(dateStr) {
+            selectedDateStr = dateStr;
+            const d = parseDate(dateStr);
+            currentYear = d.getFullYear();
+            currentMonth = d.getMonth();
+            renderCalendar();
+            renderSidePanel();
+        }
+
+        function setFilter(cat) {
+            activeFilter = cat;
+            renderFilterChips();
+            renderCalendar();
+        }
+
+        function setDaySticker(sticker) {
+            if (!sticker) delete stickersData[selectedDateStr];
+            else stickersData[selectedDateStr] = sticker;
+            saveToStorage();
+            renderCalendar();
+            renderSidePanel();
+        }
+
+        function openEventModal() {
+            document.getElementById('ev-title').value = '';
+            document.getElementById('ev-date').value = selectedDateStr;
+            document.getElementById('ev-time').value = '';
+            document.getElementById('ev-sticker').value = '';
+            document.getElementById('ev-show-dday').checked = false;
+            const modal = document.getElementById('event-modal');
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+        }
+
+        function closeEventModal() {
+            const modal = document.getElementById('event-modal');
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+        }
+
+        async function saveNewEvent(e) {
+            e.preventDefault();
+            const title = document.getElementById('ev-title').value.trim();
+            const category = document.querySelector('input[name="ev-category"]:checked').value;
+            const date = document.getElementById('ev-date').value;
+            const time = document.getElementById('ev-time').value;
+            const sticker = document.getElementById('ev-sticker').value;
+            const showDday = document.getElementById('ev-show-dday').checked;
+            if (!title || !date) return;
+
+            const newEvent = { id: 'ev-' + Date.now(), title, date, time, category, sticker, showDday };
+
+            if (googleAccessToken) {
+                try {
+                    const summary = (sticker ? `${sticker} ` : '') + title;
+                    let startObj, endObj;
+                    if (time) {
+                        const startDate = new Date(`${date}T${time}:00+09:00`);
+                        const endDate = new Date(startDate.getTime() + 60 * 60 * 1000);
+                        startObj = { dateTime: startDate.toISOString(), timeZone: 'Asia/Seoul' };
+                        endObj = { dateTime: endDate.toISOString(), timeZone: 'Asia/Seoul' };
+                    } else {
+                        const nextDate = parseDate(date);
+                        nextDate.setDate(nextDate.getDate() + 1);
+                        startObj = { date };
+                        endObj = { date: formatDateStr(nextDate) };
+                    }
+                    const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+                        method: 'POST',
+                        headers: { 'Authorization': `Bearer ${googleAccessToken}`, 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            summary, start: startObj, end: endObj,
+                            extendedProperties: { private: { mydayCategory: category, mydayShowDday: String(showDday) } }
+                        }),
+                    });
+                    if (res.ok) {
+                        const created = await res.json();
+                        newEvent.id = created.id;
+                        newEvent.isGoogleEvent = true;
+                        showToast('구글 캘린더에 저장되었습니다 ✨');
+                    } else {
+                        showToast('구글 저장 실패 (로컬에만 저장됨)');
+                    }
+                } catch (err) {
+                    showToast('구글 연결 오류 (로컬에만 저장됨)');
+                }
+            } else {
+                showToast('일정이 추가되었습니다 ✨');
+            }
+
+            eventsData.push(newEvent);
+            saveToStorage();
+            selectedDateStr = date;
+            closeEventModal();
+            renderAll();
+        }
+
+        function toggleEventDday(id) {
+            const target = eventsData.find(ev => ev.id === id);
+            if (!target) return;
+            target.showDday = !target.showDday;
+            saveToStorage();
+            renderAll();
+            showToast(target.showDday ? 'D-Day 배너에 고정되었습니다 📌' : 'D-Day 배너에서 해제되었습니다.');
+        }
+
+        async function deleteEvent(id) {
+            const target = eventsData.find(ev => ev.id === id);
+            if (googleAccessToken && target && target.isGoogleEvent) {
+                try {
+                    await fetch(`https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(id)}`, {
+                        method: 'DELETE',
+                        headers: { 'Authorization': `Bearer ${googleAccessToken}` },
+                    });
+                } catch (err) { console.error(err); }
+            }
+            eventsData = eventsData.filter(ev => ev.id !== id);
+            saveToStorage();
+            renderAll();
+            showToast('일정이 삭제되었습니다.');
+        }
+
+        function addTodo(e) {
+            e.preventDefault();
+            const input = document.getElementById('todo-input');
+            const text = input.value.trim();
+            if (!text) return;
+            if (!todosData[selectedDateStr]) todosData[selectedDateStr] = [];
+            todosData[selectedDateStr].push({ id: 'td-' + Date.now(), text, done: false });
+            input.value = '';
+            saveToStorage();
+            renderCalendar();
+            renderSidePanel();
+        }
+
+        function toggleTodo(id) {
+            const list = todosData[selectedDateStr] || [];
+            const item = list.find(t => t.id === id);
+            if (item) { item.done = !item.done; saveToStorage(); renderCalendar(); renderSidePanel(); }
+        }
+
+        function deleteTodo(id) {
+            if (!todosData[selectedDateStr]) return;
+            todosData[selectedDateStr] = todosData[selectedDateStr].filter(t => t.id !== id);
+            saveToStorage();
+            renderCalendar();
+            renderSidePanel();
+        }
+
+        function resetDemoData() {
+            localStorage.removeItem('myday_events');
+            localStorage.removeItem('myday_todos');
+            localStorage.removeItem('myday_stickers');
+            eventsData = structuredClone(INITIAL_EVENTS);
+            todosData = structuredClone(INITIAL_TODOS);
+            stickersData = structuredClone(INITIAL_STICKERS);
+            goToToday();
+            showToast('초기 데모 데이터로 복구되었습니다.');
+        }
+
+        function toggleMobilePreview() {
+            isMobilePreview = !isMobilePreview;
+            const wrapper = document.getElementById('preview-wrapper');
+            const notch = document.getElementById('iphone-notch');
+            const main = document.getElementById('app-main');
+            const label = document.getElementById('mobile-preview-label');
+            const grid = document.getElementById('main-layout-grid');
+            const calendarSection = document.getElementById('calendar-section');
+            const sidePanel = document.getElementById('side-panel');
+            const calendarToolbar = document.getElementById('calendar-toolbar');
+
+            if (isMobilePreview) {
+                wrapper.className = 'w-[390px] max-w-full h-[800px] mx-auto my-6 rounded-[3rem] border-[10px] border-slate-800 shadow-2xl bg-canvas overflow-y-auto flex flex-col transition-all duration-300';
+                notch.classList.remove('hidden');
+                notch.classList.add('flex');
+                main.className = 'w-full px-3 py-4 flex-1 flex flex-col gap-4';
+                grid.className = 'grid grid-cols-1 gap-4 items-start';
+                calendarSection.className = 'w-full bg-white rounded-3xl border-2 border-slate-300 shadow-sm p-3.5';
+                sidePanel.className = 'w-full flex flex-col gap-4';
+                calendarToolbar.className = 'flex flex-col gap-3 mb-4';
+                label.textContent = '데스크톱 보기';
+                showToast('아이폰(390px) 미리보기 모드입니다 📱');
+            } else {
+                wrapper.className = 'w-full flex-1 flex flex-col transition-all duration-300';
+                notch.classList.add('hidden');
+                notch.classList.remove('flex');
+                main.className = 'max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 flex-1 flex flex-col gap-5';
+                grid.className = 'grid grid-cols-1 lg:grid-cols-12 gap-5 items-start';
+                calendarSection.className = 'lg:col-span-8 bg-white rounded-3xl border-2 border-slate-300 shadow-sm p-4 sm:p-6';
+                sidePanel.className = 'lg:col-span-4 flex flex-col gap-5';
+                calendarToolbar.className = 'flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5';
+                label.textContent = '아이폰 보기';
+                showToast('데스크톱 모드로 돌아왔습니다 💻');
+            }
+            renderCalendar();
+        }
+
+        // =========================================================================
+        // 5. Google Calendar OAuth 2.0 연동
+        // =========================================================================
+        function handleGoogleAuth() {
+            if (!window.google || !google.accounts || !google.accounts.oauth2) {
+                showToast('구글 로그인 스크립트를 불러오는 중입니다. 잠시 후 다시 눌러주세요.');
+                return;
+            }
+            if (googleAccessToken) {
+                google.accounts.oauth2.revoke(googleAccessToken, () => {
+                    googleAccessToken = null;
+                    updateGoogleUI(false);
+                    showToast('구글 캘린더 연동이 해제되었습니다.');
+                });
+                return;
+            }
+            if (!googleTokenClient) {
+                googleTokenClient = google.accounts.oauth2.initTokenClient({
+                    client_id: GOOGLE_CLIENT_ID,
+                    scope: GOOGLE_SCOPES,
+                    callback: async (tokenResponse) => {
+                        if (tokenResponse.error) { showToast('구글 로그인에 실패했습니다.'); return; }
+                        googleAccessToken = tokenResponse.access_token;
+                        updateGoogleUI(true);
+                        showToast('구글 캘린더 연동 성공! 일정을 불러오는 중...');
+                        await fetchGoogleEvents();
+                    },
+                });
+            }
+            googleTokenClient.requestAccessToken({ prompt: 'consent' });
+        }
+
+        function updateGoogleUI(isConnected) {
+            const dot = document.getElementById('google-status-dot');
+            const label = document.getElementById('google-auth-label');
+            if (isConnected) {
+                dot.className = 'w-2 h-2 rounded-full bg-emerald-500';
+                label.textContent = '구글 연동됨 (해제)';
+            } else {
+                dot.className = 'w-2 h-2 rounded-full bg-amber-500 animate-pulse';
+                label.textContent = '구글 캘린더 연동';
+            }
+        }
+
+        async function fetchGoogleEvents() {
+            if (!googleAccessToken) return;
+            try {
+                const timeMin = new Date(currentYear, currentMonth - 2, 1).toISOString();
+                const timeMax = new Date(currentYear, currentMonth + 3, 0).toISOString();
+                const url = `https://www.googleapis.com/calendar/v3/calendars/primary/events?timeMin=${encodeURIComponent(timeMin)}&timeMax=${encodeURIComponent(timeMax)}&singleEvents=true&orderBy=startTime`;
+                const res = await fetch(url, { headers: { 'Authorization': `Bearer ${googleAccessToken}` } });
+                if (!res.ok) throw new Error('API 응답 오류');
+                const data = await res.json();
+                eventsData = (data.items || []).map(ev => {
+                    const startDate = ev.start.date || (ev.start.dateTime ? ev.start.dateTime.slice(0, 10) : '');
+                    let startTime = '';
+                    if (ev.start.dateTime) {
+                        const dt = new Date(ev.start.dateTime);
+                        startTime = `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+                    }
+                    const priv = ev.extendedProperties?.private || {};
+                    return {
+                        id: ev.id,
+                        title: ev.summary || '(제목 없음)',
+                        date: startDate,
+                        time: startTime,
+                        category: priv.mydayCategory || 'personal',
+                        sticker: '',
+                        showDday: priv.mydayShowDday === 'true',
+                        isGoogleEvent: true,
+                    };
+                });
+                renderAll();
+                showToast(`구글 캘린더에서 일정 ${eventsData.length}건을 불러왔습니다! 🎉`);
+            } catch (err) {
+                console.error('Google Calendar Fetch Error:', err);
+                showToast('일정을 불러오지 못했습니다.');
+            }
+        }
+
+        window.onload = function () {
+            renderAll();
+        };
+    </script>
+</body>
+</html>
